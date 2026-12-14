@@ -1,67 +1,67 @@
 # Windhawk — parked notes
 
 Live work has its own sessions (TopBar fork, Window Animation Blocker, Browser
-Media Bridge); finished and dormant mods we wrote are indexed in the "Windhawk
-mods — parked archive" session. This file is for everything else worth keeping.
+Media Bridge); mods we wrote are indexed in the "Windhawk mods — parked archive"
+session. This file holds work that is ours but lives in no repo.
 
 ---
 
-## Windows Animations (ReDrag) — the taskbar open/close animations
+## Windows Animations 1.4.2 — our fork (NOT IN GIT, recover it)
 
-**This is not ours and is not an idea; it is a published third-party mod.**
+A fork of ReDrag's `windows-animations` (MIT, github.com/redrag2105) that we
+worked on in this Windhawk session. **The source is in no commit, no branch and
+no repo — the only copies are the user's Windhawk install and a chat paste.**
+Recover it before it is lost.
 
-| | |
+The behaviour remembered as "opens with animation from the taskbar" is the
+mod's **Genie** (default) and **Windows 10** minimize/restore styles: the window
+is pulled into, and expands back out of, its taskbar button. The other six
+styles (Ink Splash, Scorch, Splinter, Mirage, Stipple, Swell) animate in place.
+
+### What is ours
+
+Verified by diffing against the catalogue copy
+(`ramensoftware/windhawk-mods/mods/windows-animations.wh.cpp`, at **1.3.7**).
+These exist in our 1.4.2 and nowhere upstream:
+
+| Symbol | What it does |
 |---|---|
-| id | `windows-animations` |
-| version | 1.4.2 |
-| author | ReDrag — https://github.com/redrag2105 |
-| license | MIT |
-| scope | `@include *`, excluding TextInputHost, ShellExperienceHost, StartMenuExperienceHost, SearchHost, dwm.exe |
+| `ForegroundEarlyProc` | `WINEVENT_INCONTEXT` foreground hook — runs on the window's own UI thread, synchronously, *before* DWM composites the raise. The only moment it can be cloaked without the user seeing a frame of it. |
+| `CaptureRestorePixelsHere` | the `PrintWindow` capture, legal only on that thread; crops raw window rect into extended-frame space. |
+| `TaskbarRestoreGuardThread` | safety net — uncloaks after 1.2 s if the out-of-context handler never arrives, so a cloaked window can't be stranded invisible. |
+| `kPropSuppressReveal` / `RevealSuppressed` | cross-process mark separating "the user clicked this app's taskbar button" from "this window got revealed because the one above it minimized". Both hooks must honour it or the fallback animates anyway. |
+| `taskbar_switch` setting | "Animate switching apps from the taskbar". |
 
-The behaviour remembered as "opens with animation from the taskbar" is its
-**minimize/restore** animation, under `Minimize and restore → Animation style`:
+`NativeMinimizeBarrier`, the six close effects, the UIA dock-button caching and
+`random_effect` are all present upstream — those are ReDrag's, not ours.
 
-- **Genie** — the window is pulled toward the taskbar and bends/compresses into
-  its button, macOS-style, and expands back out of it on restore. This is the
-  default (`effect_style: genie`).
-- **Windows 10** — the classic thumbnail transition, collapsing into the taskbar
-  button and expanding back from it. Fixed timing; ignores the duration setting.
+### The fork diverges from upstream in both directions
 
-Six more minimize/restore styles (Ink Splash, Scorch, Splinter, Mirage, Stipple,
-Swell) animate in place and never aim at the taskbar. It also has six close
-effects (Square Shatter, Thanos Snap, Perlin Dissolve, Cyber Glitch, Retro TV
-Off, Pixel Melt), an Alt+Tab switch animation, and an off-by-default launch
-animation (`launch_animation`) that replays the restore effect when a window
-first opens.
+Upstream 1.3.7 is ~14,500 lines; ours is roughly a third of that and carries
+code upstream has (`g_TranslucentWindowsAccentPolicies`,
+`CloseSharedEffectShuffleState`) **not at all**. So ours branched from an
+earlier upstream and was numbered 1.4.2 ahead of the catalogue, rather than
+being 1.3.7 plus a feature. A merge forward is a real piece of work, not a
+rebase.
 
-Only Genie and Windows 10 locate the actual taskbar button. It does that through
-UI Automation over `Shell_TrayWnd` (`UiaWorkerThread`), scoring each button by
-name against the window title and process name, with a per-HWND cache that is
-invalidated by taskbar WinEvents and a shared-memory layout epoch. That answers
-the question the blocker's work left open — there is no documented API for a
-window's taskbar button rect, and UIA scoring is how this mod solves it.
+### How the taskbar button is located
 
-### It conflicts with our Window Animation Blocker — do not run both on one app
+UI Automation over `Shell_TrayWnd` (`UiaWorkerThread`), scoring each button's
+name against the window title and process name, cached per-HWND and invalidated
+by taskbar WinEvents plus a shared-memory layout epoch. There is no documented
+API for a window's taskbar button rect; this is the answer to that question.
 
-Both are `@include *` and both hook the same entry points: `ShowWindow`,
-`SetWindowPos` and `DestroyWindow` (ReDrag's adds `ShowWindowAsync`,
-`SetWindowPlacement`, `CloseWindow` and `DefWindowProcW`; ours adds
-`AnimateWindow`). Worse, **both drive `DWMWA_TRANSITIONS_FORCEDISABLED` on the
-same windows**: ours sets it at the show/hide call and clears it ~50 ms later on
-a timer, while ReDrag's `UpdateDwmTransitions` holds it off for the whole length
-of its own animation and restores it as part of its cloak/uncloak teardown. Our
-50 ms restore lands in the middle of that.
+### It conflicts with our Window Animation Blocker
 
-So on any app selected in the blocker's folder, expect the two to fight: a
-half-suppressed default transition, a flash of the real window mid-animation, or
-a window left cloaked. Keep the two sets of apps disjoint. Blocking and
-replacing the transition are the same lever; nothing arbitrates between them.
+Both are `@include *`; both hook `ShowWindow`, `SetWindowPos` and
+`DestroyWindow`; and **both drive `DWMWA_TRANSITIONS_FORCEDISABLED` on the same
+windows**. Ours clears it ~50 ms after the show call, which lands inside the
+other's animation, which holds it off for the animation's full length and
+restores it in its cloak/uncloak teardown. Expect a half-suppressed transition,
+a flash of the real window, or a window left cloaked. Keep the blocker's folder
+and this mod's targets disjoint — suppressing the default transition and
+replacing it are the same lever, and nothing arbitrates between them.
 
-### If a custom taskbar animation is ever wanted anyway
-
-Read this mod first rather than starting over. It already solves suppressing the
-default transition in-process at the moment of the show call, finding the
-taskbar button, rendering to a layered ghost window kept just below the taskbar,
-reversing mid-animation when the user clicks again, per-monitor DPI, and the
-cross-process handoff between Explorer's taskbar hooks and the app's own. That
-is most of the hard part.
+Worth noting the lesson transferred: `ForegroundEarlyProc`'s in-context insight
+is the same one the blocker needed, and the blocker's
+`2496783 "the DWM attribute works, my timing did not"` came later.
