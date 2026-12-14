@@ -1,65 +1,67 @@
-# Windhawk — parked ideas
+# Windhawk — parked notes
 
-Things asked for but not built. Live work has its own sessions (TopBar fork,
-Window Animation Blocker, Browser Media Bridge); finished and dormant mods are
-indexed in the "Windhawk mods — parked archive" session. This file is for the
-ideas with no code yet.
+Live work has its own sessions (TopBar fork, Window Animation Blocker, Browser
+Media Bridge); finished and dormant mods we wrote are indexed in the "Windhawk
+mods — parked archive" session. This file is for everything else worth keeping.
 
 ---
 
-## Open a window with an animation out of its taskbar button
+## Windows Animations (ReDrag) — the taskbar open/close animations
 
-**Asked for:** a window should animate *out of its taskbar button* as it opens,
-rather than using Windows' own open transition. In the user's words: *"the one
-where I wanted it to open with animation from the taskbar and stuff."*
+**This is not ours and is not an idea; it is a published third-party mod.**
 
-**Status: nothing exists.** No code, no design. Checked across every branch —
-eleven mods have ever been committed and `window-animation-blocker.wh.cpp` is
-the only animation-related one, so if this was discussed before it was in a
-session or repo not reachable from here. **The description above is all that is
-recorded; the user should fill in what they remember and this file amended.**
+| | |
+|---|---|
+| id | `windows-animations` |
+| version | 1.4.2 |
+| author | ReDrag — https://github.com/redrag2105 |
+| license | MIT |
+| scope | `@include *`, excluding TextInputHost, ShellExperienceHost, StartMenuExperienceHost, SearchHost, dwm.exe |
 
-### What is already known and directly reusable
+The behaviour remembered as "opens with animation from the taskbar" is its
+**minimize/restore** animation, under `Minimize and restore → Animation style`:
 
-The Window Animation Blocker established how Windows' own open/close transition
-is controlled, which any custom animation has to deal with first:
+- **Genie** — the window is pulled toward the taskbar and bends/compresses into
+  its button, macOS-style, and expands back out of it on restore. This is the
+  default (`effect_style: genie`).
+- **Windows 10** — the classic thumbnail transition, collapsing into the taskbar
+  button and expanding back from it. Fixed timing; ignores the duration setting.
 
-- `DWMWA_TRANSITIONS_FORCEDISABLED` suppresses it, but **only** when set inside
-  the app's own process, in the same breath as the call that shows or hides the
-  window, and released shortly after. Setting it from outside, reacting to a
-  window that already exists, is always too late.
-- The calls to hook for that are `ShowWindow`, `SetWindowPos`, `DestroyWindow`
-  and `AnimateWindow`. `window-animation-blocker.wh.cpp` v3.0 has that
-  scaffolding working, gated per-app, and is the obvious starting point: a
-  custom animation needs the default one suppressed at exactly the same moment.
-- Shell window classes `Shell_TrayWnd`, `Progman`, `WorkerW`,
-  `Windows.UI.Core.CoreWindow` and `DV2ControlHost` must be left alone or
-  Explorer destabilises.
+Six more minimize/restore styles (Ink Splash, Scorch, Splinter, Mirage, Stipple,
+Swell) animate in place and never aim at the taskbar. It also has six close
+effects (Square Shatter, Thanos Snap, Perlin Dissolve, Cyber Glitch, Retro TV
+Off, Pixel Melt), an Alt+Tab switch animation, and an off-by-default launch
+animation (`launch_animation`) that replays the restore effect when a window
+first opens.
 
-The blocker's app-picking mechanism should be reused too: shortcuts dropped into
-a folder, resolved by Explorer and published to every process through shared
-memory. The user does not want to type process names.
+Only Genie and Windows 10 locate the actual taskbar button. It does that through
+UI Automation over `Shell_TrayWnd` (`UiaWorkerThread`), scoring each button by
+name against the window title and process name, with a per-HWND cache that is
+invalidated by taskbar WinEvents and a shared-memory layout epoch. That answers
+the question the blocker's work left open — there is no documented API for a
+window's taskbar button rect, and UIA scoring is how this mod solves it.
 
-### Open questions — none of this is settled
+### It conflicts with our Window Animation Blocker — do not run both on one app
 
-1. **Where is the window's taskbar button?** The animation needs that rectangle
-   as its origin, and there is no obvious documented call that returns it for a
-   given HWND. `SHAppBarMessage(ABM_GETTASKBARPOS)` gives the bar, not the
-   button. UI Automation over the taskbar is a candidate; so is whatever
-   Windows' own minimise animation uses internally. **Unverified — establish
-   this first, because the whole idea rests on it.**
-2. **What actually gets animated?** Moving and scaling the real window is
-   simplest but likely to look wrong and to fight the app's own layout. A
-   stand-in — a layered window, a DWM thumbnail, or a D2D overlay drawing a
-   snapshot — is more likely to look right and is far more work.
-3. **Is the window even paintable that early?** At the moment it is first shown
-   there may be nothing to snapshot yet.
-4. **Per-monitor DPI and taskbar position** (bottom, left, right, auto-hide,
-   multi-monitor) all change the geometry.
+Both are `@include *` and both hook the same entry points: `ShowWindow`,
+`SetWindowPos` and `DestroyWindow` (ReDrag's adds `ShowWindowAsync`,
+`SetWindowPlacement`, `CloseWindow` and `DefWindowProcW`; ours adds
+`AnimateWindow`). Worse, **both drive `DWMWA_TRANSITIONS_FORCEDISABLED` on the
+same windows**: ours sets it at the show/hide call and clears it ~50 ms later on
+a timer, while ReDrag's `UpdateDwmTransitions` holds it off for the whole length
+of its own animation and restores it as part of its cloak/uncloak teardown. Our
+50 ms restore lands in the middle of that.
 
-### Before building
+So on any app selected in the blocker's folder, expect the two to fight: a
+half-suppressed default transition, a flash of the real window mid-animation, or
+a window left cloaked. Keep the two sets of apps disjoint. Blocking and
+replacing the transition are the same lever; nothing arbitrates between them.
 
-Check the Windhawk catalogue first. The blocker was rewritten from scratch after
-discovering `disable-open-close-anims` by Lockframe already had the technique
-right; it is worth an hour of searching the catalogue for prior art on taskbar
-animations before writing anything.
+### If a custom taskbar animation is ever wanted anyway
+
+Read this mod first rather than starting over. It already solves suppressing the
+default transition in-process at the moment of the show call, finding the
+taskbar button, rendering to a layered ghost window kept just below the taskbar,
+reversing mid-animation when the user clicks again, per-monitor DPI, and the
+cross-process handoff between Explorer's taskbar hooks and the app's own. That
+is most of the hard part.
