@@ -3,7 +3,7 @@
 // @name            TopBar for Windows - Fork
 // @donateUrl       https://www.patreon.com/WasiXGamer/join
 // @description     A working TopBar with Flyouts for Windows through Windhawk.
-// @version         1.4.5
+// @version         1.4.6
 // @author          WasiXGamer
 // @github          https://github.com/wasixgamer
 // @include         explorer.exe
@@ -95,9 +95,12 @@ The flyout drives one player at a time, and Windows can have several loaded at
 once -- music paused in Spotify while a video plays in a browser tab.
 
 - **Source picker** names the app being controlled and steps between every
-  loaded player. Browser tabs count separately: a browser gives all of its
-  tabs the same AppUserModelId, so each session is keyed by that id plus an
-  ordinal rather than by the id alone. A source can be dismissed with the
+  loaded player. A browser reports all of its ordinary tabs as a single
+  player rather than one per tab -- Chromium shares one media session across
+  them -- while an installed web app does get a player of its own. Where
+  several players do report the same AppUserModelId, each is keyed by that id
+  plus an ordinal rather than by the id alone, so the picker can still step
+  between them. A source can be dismissed with the
   **x**; a row at the bottom of the flyout brings dismissed sources back, and
   appears even when the dismissed one was the only player.
 - **Shuffle, repeat and 10-second skips** sit either side of the transport.
@@ -14341,9 +14344,12 @@ std::wstring SourceBadge(std::wstring_view sourceName) {
     return badge;
 }
 
-// A browser hands every tab the same AppUserModelId, so the raw id cannot
-// tell two tabs apart and the picker could not step between them. Key each
-// session by its app id plus an ordinal among the sessions sharing that id.
+// Several sessions can report the same AppUserModelId -- two windows of one
+// app, or an installed web app alongside the browser it was installed from --
+// and the raw id alone then cannot tell them apart. (Ordinary browser tabs are
+// not such a case: Chromium shares one session across all of them, so a browser
+// contributes one session here, not one per tab.) Key each session by its app
+// id plus an ordinal among the sessions sharing that id.
 std::vector<std::pair<std::wstring, Session>> KeyedSessions(Manager const& manager) {
     std::vector<std::pair<std::wstring, Session>> keyed;
     if (!manager) return keyed;
@@ -28306,8 +28312,9 @@ void BuildLayoutPage(wuxc::StackPanel& p) {
                L"Real-time audio-reactive bars inside the Media Player flyout.");
     AddBoolRow(p, L"Show source picker", L"mediaShowSourcePicker",
                L"Names the app the flyout is controlling, with arrows to step "
-               L"between every player that is loaded. Browser tabs count "
-               L"separately.");
+               L"between every player that is loaded. A browser reports all of "
+               L"its ordinary tabs as one player, not one per tab; only an "
+               L"installed web app gets a player of its own.");
     AddBoolRow(p, L"Show shuffle, repeat and skip", L"mediaShowExtraControls",
                L"Shuffle and repeat toggles either side of the transport, and "
                L"10-second skips. Greyed out for players that do not support "
