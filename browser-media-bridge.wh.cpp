@@ -358,6 +358,41 @@ std::string TrimAscii(const std::string& text) {
     return text.substr(begin, end - begin + 1);
 }
 
+// One header's value out of a raw HTTP request. `nameWithColon` is lower-case
+// and includes the colon, e.g. "origin:".
+//
+// The name is matched only at the start of a header line, never anywhere a
+// plain substring search would also find it. That distinction is the whole
+// security boundary of this mod, so it is worth being explicit about: a
+// search of the entire request for "origin:" also matches inside the request
+// line, and a web page chooses the request line.
+//
+//     new WebSocket("ws://127.0.0.1:49872/?origin:chrome-extension://x")
+//
+// would then be read as an extension origin, while the real Origin header -
+// the one the browser sets and page script cannot touch - was never examined.
+// Prefixing "\r\n" anchors the match to a line start, which also puts the
+// request line out of reach, because nothing precedes it.
+//
+// A value is still only trustworthy because the browser set it. Anchoring
+// stops the client from forging a second place to read it from.
+std::string HeaderValue(const std::string& request,
+                        const char* nameWithColon) {
+    const std::string lower = ToLowerCopyAscii(request);
+    const std::string needle = std::string("\r\n") + nameWithColon;
+    size_t at = lower.find(needle);
+    if (at == std::string::npos) {
+        return std::string();
+    }
+    size_t start = at + needle.size();
+    size_t end = request.find("\r\n", start);
+    if (end == std::string::npos) {
+        return std::string();
+    }
+    // Values come from the original, not the lower-cased copy.
+    return TrimAscii(request.substr(start, end - start));
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // WebSocket
 //
@@ -745,23 +780,8 @@ bool PerformHandshake(SOCKET sock) {
     size_t lineEnd = request.find("\r\n");
     const std::string requestLine = request.substr(0, lineEnd);
 
-    // Header names are case-insensitive, so search a lower-cased copy and take
-    // values from the original.
-    std::string lower = request;
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](unsigned char c) { return (char)tolower(c); });
-
-    auto headerValue = [&](const char* nameWithColon) -> std::string {
-        size_t at = lower.find(nameWithColon);
-        if (at == std::string::npos) {
-            return std::string();
-        }
-        size_t start = at + strlen(nameWithColon);
-        size_t end = request.find("\r\n", start);
-        if (end == std::string::npos) {
-            return std::string();
-        }
-        return TrimAscii(request.substr(start, end - start));
+    auto headerValue = [&](const char* nameWithColon) {
+        return HeaderValue(request, nameWithColon);
     };
 
     const char* refusal =
@@ -801,14 +821,9 @@ bool PerformHandshake(SOCKET sock) {
         return false;
     }
 
-    size_t keyAt = lower.find("sec-websocket-key:");
-    if (keyAt == std::string::npos) {
-        Wh_Log(L"Connection was not a WebSocket upgrade");
-        return false;
-    }
-    (void)keyAt;
     const std::string clientKey = headerValue("sec-websocket-key:");
     if (clientKey.empty()) {
+        Wh_Log(L"Connection was not a WebSocket upgrade");
         return false;
     }
 
